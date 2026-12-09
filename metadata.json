@@ -1,0 +1,6 @@
+{
+  "name": "INSIGHT BRIDGE",
+  "description": "Universal AI-powered data analysis, reporting, and decision intelligence platform. From Raw Data to Meaningful Insights and Better Decisions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

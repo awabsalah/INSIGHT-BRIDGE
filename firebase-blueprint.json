@@ -1,0 +1,350 @@
+{
+  "entities": {
+    "UserPublicProfile": {
+      "title": "UserPublicProfile",
+      "description": "Public display metadata for an authenticated user without PII.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 512 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "createdAt", "updatedAt"]
+    },
+    "UserPrivateProfile": {
+      "title": "UserPrivateProfile",
+      "description": "Owner-only PII record storing user email and sign-in metadata.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "email", "updatedAt"]
+    },
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "User interface language, report language, and theme preferences.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uiLanguage": { "type": "string", "enum": ["en", "ar", "hi", "ur"] },
+        "reportLanguage": { "type": "string", "enum": ["en", "ar", "hi", "ur"] },
+        "theme": { "type": "string", "enum": ["light", "dark"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "uiLanguage", "reportLanguage", "theme", "updatedAt"]
+    },
+    "Project": {
+      "title": "Project",
+      "description": "Private analytical project workspace belonging to a user.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["active", "archived"] },
+        "activeDatasetId": { "type": "string", "maxLength": 128 },
+        "datasetCount": { "type": "integer" },
+        "analysisCount": { "type": "integer" },
+        "reportCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "status", "datasetCount", "analysisCount", "reportCount", "createdAt", "updatedAt"]
+    },
+    "Dataset": {
+      "title": "Dataset",
+      "description": "Metadata and current pointer for an uploaded or pasted dataset.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "sourceType": { "type": "string", "enum": ["xlsx", "xls", "csv", "pdf", "image", "paste", "text", "json", "docx"] },
+        "originalFileName": { "type": "string", "maxLength": 255 },
+        "originalStoragePath": { "type": "string", "maxLength": 512 },
+        "fileSizeBytes": { "type": "integer" },
+        "selectedSheet": { "type": "string", "maxLength": 120 },
+        "sheetNames": { "type": "array" },
+        "activeVersionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "rowCount": { "type": "integer" },
+        "columnCount": { "type": "integer" },
+        "isOutdated": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "projectId", "name", "sourceType", "activeVersionId", "rowCount", "columnCount", "isOutdated", "createdAt", "updatedAt"]
+    },
+    "DatasetVersion": {
+      "title": "DatasetVersion",
+      "description": "Immutable snapshot of a dataset version (original, working, or cleaned).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "datasetId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "versionNumber": { "type": "integer" },
+        "kind": { "type": "string", "enum": ["original", "working", "cleaned"] },
+        "label": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "rowCount": { "type": "integer" },
+        "columnCount": { "type": "integer" },
+        "columns": { "type": "array" },
+        "qualitySummary": { "type": "object" },
+        "storagePath": { "type": "string", "maxLength": 512 },
+        "chunkCount": { "type": "integer" },
+        "changeSummary": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "projectId", "datasetId", "versionNumber", "kind", "label", "rowCount", "columnCount", "columns", "chunkCount", "createdAt"]
+    },
+    "DatasetChunk": {
+      "title": "DatasetChunk",
+      "description": "Bounded row chunk belonging to a dataset version.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "datasetId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "versionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "chunkIndex": { "type": "integer" },
+        "rows": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "projectId", "datasetId", "versionId", "chunkIndex", "rows", "createdAt"]
+    },
+    "Analysis": {
+      "title": "Analysis",
+      "description": "Deterministic statistical computations paired with Gemini analytical interpretation.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "datasetId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "datasetVersionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "datasetVersionNumber": { "type": "integer" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "status": { "type": "string", "enum": ["completed", "outdated"] },
+        "isStale": { "type": "boolean" },
+        "metricsSummary": { "type": "object" },
+        "aiInterpretation": { "type": "object" },
+        "language": { "type": "string", "enum": ["en", "ar", "hi", "ur"] },
+        "aiTranslations": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "projectId", "datasetId", "datasetVersionId", "datasetVersionNumber", "title", "status", "isStale", "metricsSummary", "createdAt", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "AI Data Chat session anchored to a project and dataset.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "datasetId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "projectId", "datasetId", "title", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Individual message inside an AI Data Chat conversation.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "conversationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "content": { "type": "string", "minLength": 1, "maxLength": 20000 },
+        "verifiedCalculations": { "type": "array" },
+        "suggestedChart": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "projectId", "conversationId", "role", "content", "createdAt"]
+    },
+    "Visualization": {
+      "title": "Visualization",
+      "description": "User-configured interactive chart tied to a dataset.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "datasetId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "datasetVersionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "chartType": { "type": "string", "enum": ["bar", "line", "pie", "donut", "area", "scatter", "histogram"] },
+        "xColumn": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "yColumn": { "type": "string", "maxLength": 120 },
+        "aggregation": { "type": "string", "enum": ["sum", "avg", "count", "min", "max", "none"] },
+        "orientation": { "type": "string", "enum": ["columns", "rows"] },
+        "xColumns": { "type": "array" },
+        "yColumns": { "type": "array" },
+        "rowLabelColumn": { "type": "string", "maxLength": 120 },
+        "selectedRowIndices": { "type": "array" },
+        "filterColumn": { "type": "string", "maxLength": 120 },
+        "filterValue": { "type": "string", "maxLength": 120 },
+        "includeInReport": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "projectId", "datasetId", "datasetVersionId", "title", "chartType", "xColumn", "aggregation", "includeInReport", "createdAt", "updatedAt"]
+    },
+    "Recommendation": {
+      "title": "Recommendation",
+      "description": "Evidence-backed decision intelligence recommendation subject to user approval.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "analysisId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "supportingFinding": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "evidence": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "potentialBenefit": { "type": "string", "maxLength": 1000 },
+        "potentialRisk": { "type": "string", "maxLength": 1000 },
+        "assumptions": { "type": "string", "maxLength": 1000 },
+        "priority": { "type": "string", "enum": ["high", "medium", "low"] },
+        "nextSteps": { "type": "string", "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["suggested", "approved", "rejected", "modified"] },
+        "userNotes": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "projectId", "analysisId", "title", "supportingFinding", "evidence", "priority", "status", "createdAt", "updatedAt"]
+    },
+    "DecisionRecord": {
+      "title": "DecisionRecord",
+      "description": "Audit log of explicit user decisions on recommendations.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recommendationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "actionTaken": { "type": "string", "enum": ["approved", "rejected", "modified"] },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "decidedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "projectId", "recommendationId", "title", "actionTaken", "decidedAt"]
+    },
+    "Report": {
+      "title": "Report",
+      "description": "Editable audience-specific report linked to its source analysis and dataset version.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "analysisId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "datasetVersionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 220 },
+        "audienceType": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "customAudienceDesc": { "type": "string", "maxLength": 600 },
+        "language": { "type": "string", "enum": ["en", "ar", "hi", "ur"] },
+        "reportingPeriod": { "type": "string", "maxLength": 120 },
+        "detailLevel": { "type": "string", "enum": ["executive", "standard", "comprehensive"] },
+        "coverPage": {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "title": { "type": "string", "maxLength": 220 },
+            "subtitle": { "type": "string", "maxLength": 300 },
+            "authorName": { "type": "string", "maxLength": 140 },
+            "authorRole": { "type": "string", "maxLength": 140 },
+            "organization": { "type": "string", "maxLength": 180 },
+            "preparedFor": { "type": "string", "maxLength": 180 },
+            "dateText": { "type": "string", "maxLength": 120 },
+            "notes": { "type": "string", "maxLength": 800 }
+          },
+          "required": ["enabled"]
+        },
+        "sections": { "type": "array" },
+        "isOutdated": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "projectId", "analysisId", "datasetVersionId", "title", "audienceType", "language", "detailLevel", "sections", "isOutdated", "createdAt", "updatedAt"]
+    },
+    "Activity": {
+      "title": "Activity",
+      "description": "Immutable activity trail entry for a user project.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "action": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "targetType": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "projectId", "action", "targetType", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPublicProfile" },
+      "description": "Public display profile for authenticated user."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateProfile" },
+      "description": "Owner-isolated PII profile (email)."
+    },
+    "/userSettings/{userId}": {
+      "schema": { "$ref": "#/entities/UserSettings" },
+      "description": "Per-user interface language, report language, and theme preferences."
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/Project" },
+      "description": "Private analytical project workspaces."
+    },
+    "/datasets/{datasetId}": {
+      "schema": { "$ref": "#/entities/Dataset" },
+      "description": "Datasets registered under a project."
+    },
+    "/datasetVersions/{versionId}": {
+      "schema": { "$ref": "#/entities/DatasetVersion" },
+      "description": "Versioned snapshots (original, working, cleaned) of datasets."
+    },
+    "/datasetVersions/{versionId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/DatasetChunk" },
+      "description": "Row chunks belonging to a dataset version."
+    },
+    "/analyses/{analysisId}": {
+      "schema": { "$ref": "#/entities/Analysis" },
+      "description": "Deterministic statistical analyses and Gemini interpretations."
+    },
+    "/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "AI Data Chat conversation threads."
+    },
+    "/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Messages within AI Data Chat conversations."
+    },
+    "/visualizations/{vizId}": {
+      "schema": { "$ref": "#/entities/Visualization" },
+      "description": "Interactive chart configurations."
+    },
+    "/recommendations/{recId}": {
+      "schema": { "$ref": "#/entities/Recommendation" },
+      "description": "Evidence-based recommendations awaiting or having user decisions."
+    },
+    "/decisions/{decisionId}": {
+      "schema": { "$ref": "#/entities/DecisionRecord" },
+      "description": "User decision audit trail."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/Report" },
+      "description": "Audience-specific editable reports."
+    },
+    "/activities/{activityId}": {
+      "schema": { "$ref": "#/entities/Activity" },
+      "description": "Project activity history."
+    }
+  }
+}

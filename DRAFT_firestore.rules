@@ -1,0 +1,507 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return request.auth.token.email_verified == true;
+    }
+
+    function isAuthVerified() {
+      return isSignedIn() && isVerifiedEmail();
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isAuthVerified() && request.auth.uid == userId;
+    }
+
+    function isProjectOwner(projectId) {
+      return isValidId(projectId)
+        && exists(/databases/$(database)/documents/projects/$(projectId))
+        && get(/databases/$(database)/documents/projects/$(projectId)).data.ownerId == request.auth.uid;
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserPublic(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && isBoundedString(data.displayName, 1, 120)
+        && (!data.keys().hasAny(['photoURL']) || isBoundedString(data.photoURL, 0, 512))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivate(data, userId) {
+      return data.keys().hasAll(['ownerId', 'email', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'email', 'updatedAt'])
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isBoundedString(data.email, 3, 254)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserSettings(data, userId) {
+      return data.keys().hasAll(['ownerId', 'uiLanguage', 'reportLanguage', 'theme', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'uiLanguage', 'reportLanguage', 'theme', 'updatedAt'])
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.uiLanguage in ['en', 'ar', 'hi', 'ur']
+        && data.reportLanguage in ['en', 'ar', 'hi', 'ur']
+        && data.theme in ['light', 'dark']
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProject(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'status', 'datasetCount', 'analysisCount', 'reportCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'description', 'status', 'activeDatasetId', 'datasetCount', 'analysisCount', 'reportCount', 'createdAt', 'updatedAt'])
+        && data.ownerId == request.auth.uid
+        && isBoundedString(data.name, 1, 140)
+        && (!data.keys().hasAny(['description']) || isBoundedString(data.description, 0, 1000))
+        && data.status in ['active', 'archived']
+        && (!data.keys().hasAny(['activeDatasetId']) || isBoundedString(data.activeDatasetId, 0, 128))
+        && data.datasetCount is int && data.datasetCount >= 0 && data.datasetCount <= 10000
+        && data.analysisCount is int && data.analysisCount >= 0 && data.analysisCount <= 10000
+        && data.reportCount is int && data.reportCount >= 0 && data.reportCount <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDataset(data) {
+      return data.keys().hasAll(['ownerId', 'projectId', 'name', 'sourceType', 'activeVersionId', 'rowCount', 'columnCount', 'isOutdated', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'projectId', 'name', 'sourceType', 'originalFileName', 'originalStoragePath', 'fileSizeBytes', 'selectedSheet', 'sheetNames', 'activeVersionId', 'rowCount', 'columnCount', 'isOutdated', 'createdAt', 'updatedAt'])
+        && data.ownerId == request.auth.uid
+        && isValidId(data.projectId)
+        && isBoundedString(data.name, 1, 180)
+        && data.sourceType in ['xlsx', 'xls', 'csv', 'pdf', 'paste']
+        && (!data.keys().hasAny(['originalFileName']) || isBoundedString(data.originalFileName, 0, 255))
+        && (!data.keys().hasAny(['originalStoragePath']) || isBoundedString(data.originalStoragePath, 0, 512))
+        && (!data.keys().hasAny(['fileSizeBytes']) || (data.fileSizeBytes is int && data.fileSizeBytes >= 0 && data.fileSizeBytes <= 52428800))
+        && (!data.keys().hasAny(['selectedSheet']) || isBoundedString(data.selectedSheet, 0, 120))
+        && (!data.keys().hasAny(['sheetNames']) || (data.sheetNames is list && data.sheetNames.size() <= 50 && (data.sheetNames.size() == 0 || data.sheetNames[0] is string)))
+        && isValidId(data.activeVersionId)
+        && data.rowCount is int && data.rowCount >= 0 && data.rowCount <= 500000
+        && data.columnCount is int && data.columnCount >= 0 && data.columnCount <= 500
+        && data.isOutdated is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDatasetVersion(data) {
+      return data.keys().hasAll(['ownerId', 'projectId', 'datasetId', 'versionNumber', 'kind', 'label', 'rowCount', 'columnCount', 'columns', 'chunkCount', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'projectId', 'datasetId', 'versionNumber', 'kind', 'label', 'rowCount', 'columnCount', 'columns', 'qualitySummary', 'storagePath', 'chunkCount', 'changeSummary', 'createdAt'])
+        && data.ownerId == request.auth.uid
+        && isValidId(data.projectId)
+        && isValidId(data.datasetId)
+        && data.versionNumber is int && data.versionNumber >= 1 && data.versionNumber <= 10000
+        && data.kind in ['original', 'working', 'cleaned']
+        && isBoundedString(data.label, 1, 140)
+        && data.rowCount is int && data.rowCount >= 0 && data.rowCount <= 500000
+        && data.columnCount is int && data.columnCount >= 0 && data.columnCount <= 500
+        && data.columns is list && data.columns.size() <= 200 && (data.columns.size() == 0 || data.columns[0] is map)
+        && (!data.keys().hasAny(['qualitySummary']) || data.qualitySummary is map)
+        && (!data.keys().hasAny(['storagePath']) || isBoundedString(data.storagePath, 0, 512))
+        && data.chunkCount is int && data.chunkCount >= 0 && data.chunkCount <= 5000
+        && (!data.keys().hasAny(['changeSummary']) || isBoundedString(data.changeSummary, 0, 500))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidDatasetChunk(data, versionId) {
+      return data.keys().hasAll(['ownerId', 'projectId', 'datasetId', 'versionId', 'chunkIndex', 'rows', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'projectId', 'datasetId', 'versionId', 'chunkIndex', 'rows', 'createdAt'])
+        && data.ownerId == request.auth.uid
+        && isValidId(data.projectId)
+        && isValidId(data.datasetId)
+        && data.versionId == versionId
+        && data.chunkIndex is int && data.chunkIndex >= 0 && data.chunkIndex <= 5000
+        && data.rows is list && data.rows.size() <= 250 && (data.rows.size() == 0 || data.rows[0] is map)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAnalysis(data) {
+      return data.keys().hasAll(['ownerId', 'projectId', 'datasetId', 'datasetVersionId', 'datasetVersionNumber', 'title', 'status', 'isStale', 'metricsSummary', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'projectId', 'datasetId', 'datasetVersionId', 'datasetVersionNumber', 'title', 'status', 'isStale', 'metricsSummary', 'aiInterpretation', 'createdAt', 'updatedAt'])
+        && data.ownerId == request.auth.uid
+        && isValidId(data.projectId)
+        && isValidId(data.datasetId)
+        && isValidId(data.datasetVersionId)
+        && data.datasetVersionNumber is int && data.datasetVersionNumber >= 1
+        && isBoundedString(data.title, 1, 200)
+        && data.status in ['completed', 'outdated']
+        && data.isStale is bool
+        && data.metricsSummary is map
+        && (!data.keys().hasAny(['aiInterpretation']) || data.aiInterpretation is map)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidConversation(data) {
+      return data.keys().hasAll(['ownerId', 'projectId', 'datasetId', 'title', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'projectId', 'datasetId', 'title', 'createdAt', 'updatedAt'])
+        && data.ownerId == request.auth.uid
+        && isValidId(data.projectId)
+        && isValidId(data.datasetId)
+        && isBoundedString(data.title, 1, 180)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMessage(data) {
+      return data.keys().hasAll(['ownerId', 'projectId', 'conversationId', 'role', 'content', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'projectId', 'conversationId', 'role', 'content', 'verifiedCalculations', 'suggestedChart', 'createdAt'])
+        && data.ownerId == request.auth.uid
+        && isValidId(data.projectId)
+        && isValidId(data.conversationId)
+        && data.role in ['user', 'assistant']
+        && isBoundedString(data.content, 1, 20000)
+        && (!data.keys().hasAny(['verifiedCalculations']) || (data.verifiedCalculations is list && data.verifiedCalculations.size() <= 20 && (data.verifiedCalculations.size() == 0 || data.verifiedCalculations[0] is map)))
+        && (!data.keys().hasAny(['suggestedChart']) || data.suggestedChart is map)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidVisualization(data) {
+      return data.keys().hasAll(['ownerId', 'projectId', 'datasetId', 'datasetVersionId', 'title', 'chartType', 'xColumn', 'aggregation', 'includeInReport', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'projectId', 'datasetId', 'datasetVersionId', 'title', 'chartType', 'xColumn', 'yColumn', 'aggregation', 'filterColumn', 'filterValue', 'includeInReport', 'createdAt', 'updatedAt'])
+        && data.ownerId == request.auth.uid
+        && isValidId(data.projectId)
+        && isValidId(data.datasetId)
+        && isValidId(data.datasetVersionId)
+        && isBoundedString(data.title, 1, 160)
+        && data.chartType in ['bar', 'line', 'pie', 'donut', "area", "scatter", "histogram"]
+        && isBoundedString(data.xColumn, 1, 120)
+        && (!data.keys().hasAny(['yColumn']) || isBoundedString(data.yColumn, 0, 120))
+        && data.aggregation in ['sum', 'avg', 'count', 'min', 'max', 'none']
+        && (!data.keys().hasAny(['filterColumn']) || isBoundedString(data.filterColumn, 0, 120))
+        && (!data.keys().hasAny(['filterValue']) || isBoundedString(data.filterValue, 0, 120))
+        && data.includeInReport is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRecommendation(data) {
+      return data.keys().hasAll(['ownerId', 'projectId', 'analysisId', 'title', 'supportingFinding', 'evidence', 'priority', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'projectId', 'analysisId', 'title', 'supportingFinding', 'evidence', 'potentialBenefit', 'potentialRisk', 'assumptions', 'priority', 'nextSteps', 'status', 'userNotes', 'createdAt', 'updatedAt'])
+        && data.ownerId == request.auth.uid
+        && isValidId(data.projectId)
+        && isValidId(data.analysisId)
+        && isBoundedString(data.title, 1, 200)
+        && isBoundedString(data.supportingFinding, 1, 1500)
+        && isBoundedString(data.evidence, 1, 1500)
+        && (!data.keys().hasAny(['potentialBenefit']) || isBoundedString(data.potentialBenefit, 0, 1000))
+        && (!data.keys().hasAny(['potentialRisk']) || isBoundedString(data.potentialRisk, 0, 1000))
+        && (!data.keys().hasAny(['assumptions']) || isBoundedString(data.assumptions, 0, 1000))
+        && data.priority in ['high', 'medium', 'low']
+        && (!data.keys().hasAny(['nextSteps']) || isBoundedString(data.nextSteps, 0, 1500))
+        && data.status in ['suggested', 'approved', 'rejected', 'modified']
+        && (!data.keys().hasAny(['userNotes']) || isBoundedString(data.userNotes, 0, 2000))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDecision(data) {
+      return data.keys().hasAll(['ownerId', 'projectId', 'recommendationId', 'title', 'actionTaken', 'decidedAt'])
+        && data.keys().hasOnly(['ownerId', 'projectId', 'recommendationId', 'title', 'actionTaken', 'notes', 'decidedAt'])
+        && data.ownerId == request.auth.uid
+        && isValidId(data.projectId)
+        && isValidId(data.recommendationId)
+        && isBoundedString(data.title, 1, 200)
+        && data.actionTaken in ['approved', 'rejected', 'modified']
+        && (!data.keys().hasAny(['notes']) || isBoundedString(data.notes, 0, 2000))
+        && data.decidedAt is timestamp;
+    }
+
+    function isValidReport(data) {
+      return data.keys().hasAll(['ownerId', 'projectId', 'analysisId', 'datasetVersionId', 'title', 'audienceType', 'language', 'detailLevel', 'sections', 'isOutdated', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'projectId', 'analysisId', 'datasetVersionId', 'title', 'audienceType', 'customAudienceDesc', 'language', 'reportingPeriod', 'detailLevel', 'sections', 'isOutdated', 'createdAt', 'updatedAt'])
+        && data.ownerId == request.auth.uid
+        && isValidId(data.projectId)
+        && isValidId(data.analysisId)
+        && isValidId(data.datasetVersionId)
+        && isBoundedString(data.title, 1, 220)
+        && isBoundedString(data.audienceType, 1, 120)
+        && (!data.keys().hasAny(['customAudienceDesc']) || isBoundedString(data.customAudienceDesc, 0, 600))
+        && data.language in ['en', 'ar', 'hi', 'ur']
+        && (!data.keys().hasAny(['reportingPeriod']) || isBoundedString(data.reportingPeriod, 0, 120))
+        && data.detailLevel in ['executive', 'standard', 'comprehensive']
+        && data.sections is list && data.sections.size() <= 40 && (data.sections.size() == 0 || data.sections[0] is map)
+        && data.isOutdated is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidActivity(data) {
+      return data.keys().hasAll(['ownerId', 'projectId', 'action', 'targetType', 'details', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'projectId', 'action', 'targetType', 'targetId', 'details', 'createdAt'])
+        && data.ownerId == request.auth.uid
+        && isValidId(data.projectId)
+        && isBoundedString(data.action, 1, 100)
+        && isBoundedString(data.targetType, 1, 60)
+        && (!data.keys().hasAny(['targetId']) || isBoundedString(data.targetId, 0, 128))
+        && isBoundedString(data.details, 1, 400)
+        && data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow create: if isValidId(userId) && isOwner(userId)
+        && isValidUserPublic(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isOwner(userId)
+        && isValidUserPublic(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt']);
+      allow delete: if false;
+
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(docId) && isOwner(userId)
+          && isValidUserPrivate(incoming(), userId)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(docId) && isOwner(userId)
+          && isValidUserPrivate(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+        allow delete: if false;
+      }
+    }
+
+    match /userSettings/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow create: if isValidId(userId) && isOwner(userId)
+        && isValidUserSettings(incoming(), userId)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isOwner(userId)
+        && isValidUserSettings(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['uiLanguage', 'reportLanguage', 'theme', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /projects/{projectId} {
+      allow get: if isValidId(projectId) && isAuthVerified() && existing().ownerId == request.auth.uid;
+      allow list: if isAuthVerified() && resource.data.ownerId == request.auth.uid;
+      allow create: if isValidId(projectId) && isAuthVerified()
+        && isValidProject(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(projectId) && isAuthVerified()
+        && existing().ownerId == request.auth.uid
+        && isValidProject(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'status', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['activeDatasetId', 'datasetCount', 'analysisCount', 'reportCount', 'updatedAt'])
+        );
+      allow delete: if isValidId(projectId) && isAuthVerified() && existing().ownerId == request.auth.uid;
+    }
+
+    match /datasets/{datasetId} {
+      allow get: if isValidId(datasetId) && isAuthVerified() && existing().ownerId == request.auth.uid;
+      allow list: if isAuthVerified() && resource.data.ownerId == request.auth.uid;
+      allow create: if isValidId(datasetId) && isAuthVerified()
+        && isValidDataset(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isProjectOwner(incoming().projectId);
+      allow update: if isValidId(datasetId) && isAuthVerified()
+        && existing().ownerId == request.auth.uid
+        && isValidDataset(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().projectId == existing().projectId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['activeVersionId', 'rowCount', 'columnCount', 'isOutdated', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'selectedSheet', 'updatedAt'])
+        );
+      allow delete: if isValidId(datasetId) && isAuthVerified() && existing().ownerId == request.auth.uid;
+    }
+
+    match /datasetVersions/{versionId} {
+      allow get: if isValidId(versionId) && isAuthVerified() && existing().ownerId == request.auth.uid;
+      allow list: if isAuthVerified() && resource.data.ownerId == request.auth.uid;
+      allow create: if isValidId(versionId) && isAuthVerified()
+        && isValidDatasetVersion(incoming())
+        && incoming().createdAt == request.time
+        && isProjectOwner(incoming().projectId);
+      allow update: if false;
+      allow delete: if isValidId(versionId) && isAuthVerified() && existing().ownerId == request.auth.uid;
+
+      match /chunks/{chunkId} {
+        allow get: if isValidId(versionId) && isValidId(chunkId) && isAuthVerified() && existing().ownerId == request.auth.uid;
+        allow list: if isValidId(versionId) && isAuthVerified() && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(versionId) && isValidId(chunkId) && isAuthVerified()
+          && isValidDatasetChunk(incoming(), versionId)
+          && incoming().createdAt == request.time
+          && isProjectOwner(incoming().projectId);
+        allow update: if false;
+        allow delete: if isValidId(versionId) && isValidId(chunkId) && isAuthVerified() && existing().ownerId == request.auth.uid;
+      }
+    }
+
+    match /analyses/{analysisId} {
+      allow get: if isValidId(analysisId) && isAuthVerified() && existing().ownerId == request.auth.uid;
+      allow list: if isAuthVerified() && resource.data.ownerId == request.auth.uid;
+      allow create: if isValidId(analysisId) && isAuthVerified()
+        && isValidAnalysis(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isProjectOwner(incoming().projectId);
+      allow update: if isValidId(analysisId) && isAuthVerified()
+        && existing().ownerId == request.auth.uid
+        && isValidAnalysis(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().projectId == existing().projectId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'isStale', 'updatedAt']);
+      allow delete: if isValidId(analysisId) && isAuthVerified() && existing().ownerId == request.auth.uid;
+    }
+
+    match /conversations/{conversationId} {
+      allow get: if isValidId(conversationId) && isAuthVerified() && existing().ownerId == request.auth.uid;
+      allow list: if isAuthVerified() && resource.data.ownerId == request.auth.uid;
+      allow create: if isValidId(conversationId) && isAuthVerified()
+        && isValidConversation(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isProjectOwner(incoming().projectId);
+      allow update: if isValidId(conversationId) && isAuthVerified()
+        && existing().ownerId == request.auth.uid
+        && isValidConversation(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().projectId == existing().projectId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'updatedAt']);
+      allow delete: if isValidId(conversationId) && isAuthVerified() && existing().ownerId == request.auth.uid;
+    }
+
+    match /messages/{messageId} {
+      allow get: if isValidId(messageId) && isAuthVerified() && existing().ownerId == request.auth.uid;
+      allow list: if isAuthVerified() && resource.data.ownerId == request.auth.uid;
+      allow create: if isValidId(messageId) && isAuthVerified()
+        && isValidMessage(incoming())
+        && incoming().createdAt == request.time
+        && isProjectOwner(incoming().projectId);
+      allow update: if false;
+      allow delete: if isValidId(messageId) && isAuthVerified() && existing().ownerId == request.auth.uid;
+    }
+
+    match /visualizations/{vizId} {
+      allow get: if isValidId(vizId) && isAuthVerified() && existing().ownerId == request.auth.uid;
+      allow list: if isAuthVerified() && resource.data.ownerId == request.auth.uid;
+      allow create: if isValidId(vizId) && isAuthVerified()
+        && isValidVisualization(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isProjectOwner(incoming().projectId);
+      allow update: if isValidId(vizId) && isAuthVerified()
+        && existing().ownerId == request.auth.uid
+        && isValidVisualization(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().projectId == existing().projectId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'chartType', 'xColumn', 'yColumn', 'aggregation', 'filterColumn', 'filterValue', 'includeInReport', 'updatedAt']);
+      allow delete: if isValidId(vizId) && isAuthVerified() && existing().ownerId == request.auth.uid;
+    }
+
+    match /recommendations/{recId} {
+      allow get: if isValidId(recId) && isAuthVerified() && existing().ownerId == request.auth.uid;
+      allow list: if isAuthVerified() && resource.data.ownerId == request.auth.uid;
+      allow create: if isValidId(recId) && isAuthVerified()
+        && isValidRecommendation(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isProjectOwner(incoming().projectId);
+      allow update: if isValidId(recId) && isAuthVerified()
+        && existing().ownerId == request.auth.uid
+        && isValidRecommendation(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().projectId == existing().projectId
+        && incoming().analysisId == existing().analysisId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'supportingFinding', 'evidence', 'potentialBenefit', 'potentialRisk', 'assumptions', 'priority', 'nextSteps', 'status', 'userNotes', 'updatedAt']);
+      allow delete: if isValidId(recId) && isAuthVerified() && existing().ownerId == request.auth.uid;
+    }
+
+    match /decisions/{decisionId} {
+      allow get: if isValidId(decisionId) && isAuthVerified() && existing().ownerId == request.auth.uid;
+      allow list: if isAuthVerified() && resource.data.ownerId == request.auth.uid;
+      allow create: if isValidId(decisionId) && isAuthVerified()
+        && isValidDecision(incoming())
+        && incoming().decidedAt == request.time
+        && isProjectOwner(incoming().projectId);
+      allow update: if false;
+      allow delete: if isValidId(decisionId) && isAuthVerified() && existing().ownerId == request.auth.uid;
+    }
+
+    match /reports/{reportId} {
+      allow get: if isValidId(reportId) && isAuthVerified() && existing().ownerId == request.auth.uid;
+      allow list: if isAuthVerified() && resource.data.ownerId == request.auth.uid;
+      allow create: if isValidId(reportId) && isAuthVerified()
+        && isValidReport(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isProjectOwner(incoming().projectId);
+      allow update: if isValidId(reportId) && isAuthVerified()
+        && existing().ownerId == request.auth.uid
+        && isValidReport(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().projectId == existing().projectId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'reportingPeriod', 'sections', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['isOutdated', 'updatedAt'])
+        );
+      allow delete: if isValidId(reportId) && isAuthVerified() && existing().ownerId == request.auth.uid;
+    }
+
+    match /activities/{activityId} {
+      allow get: if isValidId(activityId) && isAuthVerified() && existing().ownerId == request.auth.uid;
+      allow list: if isAuthVerified() && resource.data.ownerId == request.auth.uid;
+      allow create: if isValidId(activityId) && isAuthVerified()
+        && isValidActivity(incoming())
+        && incoming().createdAt == request.time
+        && isProjectOwner(incoming().projectId);
+      allow update: if false;
+      allow delete: if isValidId(activityId) && isAuthVerified() && existing().ownerId == request.auth.uid;
+    }
+  }
+}
